@@ -87,8 +87,12 @@
   <div class="drawer-head"><strong>Test your own points</strong><button id="drawer-close" aria-label="Close">✕</button></div>
   <div class="body">
     <select id="preset" aria-label="Preset delivery"></select>
-    <p id="static-note" hidden>This is a demo: pick a delivery above to see its path and verdict. The full app also
-      tracks the ball in uploaded match clips, which needs its own server, so that isn't available here.
+    <div id="demo-clip" class="track-body" hidden>
+      <button id="demo-tracked" class="primary">Watch tracked clip</button>
+      <p id="demo-clip-note" class="hint"></p>
+    </div>
+    <p id="static-note" hidden>This is a demo: pick a delivery above to see its path and verdict. Uploading your own
+      clips needs the full app and its server, so that isn't available here.
       An independent project, not affiliated with Hawk-Eye Innovations.</p>
     <div id="custom">
       <details id="clip" open>

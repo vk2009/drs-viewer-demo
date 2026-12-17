@@ -460,4 +460,6 @@ export function initClipUpload({ onResult, onError }) {
     }
     catch (e) { canRun = true; busy(false); status(''); onError(e.message); }
   });
+
+  return { watchTracked: tracked.open };
 }

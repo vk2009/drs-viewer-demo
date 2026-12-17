@@ -138,6 +138,7 @@ bindKeys({
 
 // ---------------------------------------------------------------- test drawer
 let presets = {};
+let demoClips = {};
 let serverAvailable = false;   // false = static hosting (e.g. GitHub Pages): presets are precomputed
 const fmtPoints = pts => pts.map(p => p.join(', ')).join('\n');
 
@@ -184,20 +185,27 @@ async function analyzePlayViz() {
 }
 $('analyze-track').addEventListener('click', analyzePlayViz);
 
-initClipUpload({
-  onError: showError,
-  onResult: (result, clip) => {
-    const t = result.tracking;
-    stopLive();
-    setResult(result, { clip });
-    $('pts').value = fmtPoints(result.input);
-    $('speed').value = Math.round(t.speed_mph);
-    setStatus(`${t.rough ? 'ROUGH VERDICT (ball barely tracked after the bounce) · ' : ''}clip "${clip.filename}" · ` +
-              `PlayViz + pitch calibration · ${t.used} 3D pts · bounce: ${t.bounce_source.replaceAll('_', ' ')}${padNote(t)} · ${t.speed_mph} mph`);
-  },
-});
+function showClip(result, clip) {
+  const t = result.tracking;
+  stopLive();
+  setResult(result, { clip });
+  $('pts').value = fmtPoints(result.input);
+  $('speed').value = Math.round(t.speed_mph);
+  setStatus(`${t.rough ? 'ROUGH VERDICT (ball barely tracked after the bounce) · ' : ''}clip "${clip.filename}" · ` +
+            `PlayViz + pitch calibration · ${t.used} 3D pts · bounce: ${t.bounce_source.replaceAll('_', ' ')}${padNote(t)} · ${t.speed_mph} mph`);
+}
+const clipPanel = initClipUpload({ onError: showError, onResult: showClip });
 $('pts').addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') analyzeTyped(); });
+$('demo-tracked').addEventListener('click', () => { const c = demoClips[$('preset').value]; if (c) clipPanel.watchTracked(c); });
 $('preset').addEventListener('change', e => {
+  const c = demoClips[e.target.value];             // a real clip bundled with the demo site
+  $('demo-clip').hidden = !c;
+  if (c) {
+    showClip(c.result, c);
+    $('demo-clip-note').textContent = ['A real match clip, uploaded to the full app and tracked there. "Download video" can put it side by side with the replay.',
+      ...(c.result.tracking.warnings ?? []).map(w => `⚠ ${w}`)].join(' ');
+    return;
+  }
   const p = presets[e.target.value];
   if (!p) return;
   if (!serverAvailable) {                        // static hosting: show the precomputed analysis
@@ -227,7 +235,9 @@ async function initPresets() {
     $('live').hidden = true;
     return;
   }
+  if (!serverAvailable) demoClips = await api.loadDemoClips();
   $('preset').innerHTML = '<option value="">Load a preset delivery…</option>' +
+    Object.entries(demoClips).map(([k, c]) => `<option value="${k}">Real clip: ${c.filename.replace(/[<>&"]/g, '')} → ${verdictLabel(c.result.impact.verdict)}</option>`).join('') +
     Object.entries(presets).map(([k, p]) => `<option value="${k}">${p.label} → ${p.expected}</option>`).join('');
   if (serverAvailable) $('pts').value = fmtPoints(Object.values(presets)[0].points);
   else enterStaticMode();
@@ -264,7 +274,7 @@ function syncVideoForm() {
   if (!hasCam && $('video-camera').value === 'clip') $('video-camera').value = 'broadcast';
   const notes = [];
   if (!canRecord()) notes.push('This browser can\'t make videos (no WebCodecs). Use a current Chrome, Edge or Safari.');
-  if (!hasClip) notes.push(!state.clip ? 'Side by side: upload and analyse a clip first, or open a previous one.'
+  if (!hasClip) notes.push(!state.clip ? (serverAvailable ? 'Side by side: upload and analyse a clip first, or open a previous one.' : 'Side by side: pick a real clip in Presets first.')
     : state.clip.video_note ? `Side by side isn't available for this clip: ${state.clip.video_note.replace(/\.$/, '')}.`
     : 'Side by side: open this clip again (Open a previous clip) to update its saved analysis.');
   if ($('video-camera').value === 'clip' && t?.batter === 'left') notes.push('Left-handed batter: the 3D replay is the mirror image of the clip.');

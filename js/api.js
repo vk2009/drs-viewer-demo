@@ -35,6 +35,9 @@ export async function loadPresets() {
   catch { return { presets: await request('presets.json'), serverAvailable: false }; }
 }
 
+/** Real clips bundled with a static site (backend/demo_clip.py): { name: clip job + `overlay` }. {} if it has none. */
+export const loadDemoClips = () => request('clips/index.json').catch(() => ({}));
+
 export const analyze = body => request('api/analyze', {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
 });

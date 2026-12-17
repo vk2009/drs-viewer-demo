@@ -65,7 +65,7 @@ export function initTrackedPlayer() {
     g.clearRect(0, 0, canvas.width, canvas.height);
     status('Loading the tracked video…', 0);
     try {
-      const got = await api.getClipOverlay(c.id);
+      const got = c.overlay ?? await api.getClipOverlay(c.id);   // a demo site's clip brings its own
       if (id !== loadId) return;
       const numbers = Array.from({ length: got.frames }, (_, i) => i + 1);
       const frames = await loadClipFrames(got.frames_url, numbers, f => id === loadId && status('Loading the tracked video…', f));
