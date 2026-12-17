@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Real-time 3D ball-tracking and LBW review viewer">
+<title>Hawkeye DRS</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="nogl" hidden>
+  <h2>3D view unavailable</h2>
+  <p>This browser could not start WebGL. Try a current Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is on.</p>
+</div>
+
+<div id="leftcol">
+<aside id="hud" class="panel" aria-label="Delivery summary">
+  <h1>Hawkeye <b>DRS</b> · Decision</h1>
+  <div id="verdict" aria-live="polite">—</div>
+  <dl id="stats"></dl>
+  <div id="status" role="status">loading…</div>
+</aside>
+
+<header id="topbar" class="panel" role="toolbar" aria-label="View options">
+  <button id="btn-test" aria-pressed="false" title="Test your own points (T)">Test points</button>
+  <button id="btn-glow" aria-pressed="true" title="Toggle trail glow (G)">Glow</button>
+  <button id="btn-present" title="Hide panels for a clean broadcast view (P)">Present</button>
+  <button id="btn-video" title="Download the replay as an MP4 video (V)">Download video</button>
+  <button id="btn-help" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+</header>
+</div>
+
+<aside id="maps" class="panel" aria-label="Pitch map and wicket view">
+  <figure>
+    <figcaption>Pitch map</figcaption>
+    <canvas id="pitchmap" data-w="130" data-h="260" role="img" aria-label="Top-down pitch map showing bounce and impact"></canvas>
+  </figure>
+  <figure>
+    <figcaption>Wicket view</figcaption>
+    <canvas id="wicketview" data-w="170" data-h="170" role="img" aria-label="Stumps as seen from the bowler, with the predicted ball position"></canvas>
+  </figure>
+</aside>
+
+<section id="lower" aria-label="Review">
+  <div class="chip" id="chip-pitching"><span class="k">Pitching</span><b class="v">—</b></div>
+  <div class="chip" id="chip-impact"><span class="k">Impact</span><b class="v">—</b></div>
+  <div class="chip" id="chip-wickets"><span class="k">Wickets</span><b class="v">—</b></div>
+</section>
+
+<div id="badge" aria-hidden="true"></div>
+
+<div id="bar" class="panel" role="toolbar" aria-label="Playback">
+  <button id="play" aria-label="Play or pause">▶ Replay</button>
+  <div class="scrub">
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Timeline">
+    <i id="mark-bounce" class="mark" title="Bounce"></i><i id="mark-pad" class="mark" title="Pad impact"></i>
+  </div>
+  <select id="rate" aria-label="Playback speed">
+    <option value="1">1× real</option>
+    <option value="0.5">0.5×</option>
+    <option value="0.25" selected>0.25×</option>
+    <option value="0.1">0.1×</option>
+  </select>
+  <span class="sep"></span>
+  <div class="cams" role="group" aria-label="Camera">
+    <button data-cam="side" title="Side-on (1)">Side</button>
+    <button data-cam="end" title="End-on (2)">End-on</button>
+    <button data-cam="stumps" title="Stumps (3)">Stumps</button>
+    <button data-cam="top" title="Top-down (4)">Top</button>
+    <button data-cam="ball" title="Ball chase (5)">Ball</button>
+    <button data-cam="wide" title="Wide (6)">Wide</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="auto" checked> Auto cuts</label>
+  <span class="sep"></span>
+  <button id="live" title="Streams the sample track over WebSocket, point by point (needs the server)">Live demo</button>
+</div>
+
+<aside id="drawer" class="panel" hidden aria-label="Test your own points">
+  <div class="drawer-head"><strong>Test your own points</strong><button id="drawer-close" aria-label="Close">✕</button></div>
+  <div class="body">
+    <select id="preset" aria-label="Preset delivery"></select>
+    <p id="static-note" hidden>This is a demo: pick a delivery above to see its path and verdict. The full app also
+      tracks the ball in uploaded match clips, which needs its own server, so that isn't available here.
+      An independent project, not affiliated with Hawk-Eye Innovations.</p>
+    <div id="custom">
+      <details id="clip" open>
+        <summary>Upload a match clip</summary>
+        <div class="track-body">
+          <select id="clip-previous" aria-label="Previous clips" hidden></select>
+          <label>One delivery, filmed from behind the bowler<input type="file" id="clip-file" accept="video/*"></label>
+          <div class="row2">
+            <label>Batter<select id="clip-batter"><option value="right">Right-handed</option>
+              <option value="left">Left-handed</option></select></label>
+            <label>Real fps <small>(slow-mo only)</small><input id="clip-fps" type="number" min="1" max="2000" step="1" placeholder="auto"></label>
+          </div>
+          <label class="chk"><input type="checkbox" id="clip-dedup"> Drop repeated frames (25→30 fps TV clips)</label>
+          <button id="clip-go" class="primary">Upload &amp; find pitch</button>
+          <progress id="clip-progress" max="1" value="0" hidden></progress>
+          <p id="clip-status" class="hint" role="status"></p>
+          <div class="row2" id="clip-actions" hidden>
+            <button id="clip-cancel" hidden title="Stop tracking this clip">Cancel tracking</button>
+            <button id="clip-tracked" hidden title="The clip with the ball PlayViz tracked drawn on: what the vision saw, before any 3D. Play it or download it.">Watch tracked clip</button>
+            <button id="clip-delete" title="Remove this clip and its files from the server">Delete clip</button>
+          </div>
+          <div id="pitch-box" hidden>
+            <div id="pitch-tools">
+              <div id="pitch-corners" role="group" aria-label="Zoom to a corner"></div>
+              <span class="sep"></span>
+              <button id="pitch-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
+              <span id="pitch-zoom-level" aria-live="polite">100%</span>
+              <button id="pitch-zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
+              <button id="pitch-zoom-fit" type="button" title="Show the whole frame (0)">Fit</button>
+            </div>
+            <div id="pitch-view">
+              <svg id="pitch-svg" tabindex="0" role="img" aria-label="Clip frame with the pitch outline"></svg>
+              <svg id="pitch-loupe" hidden aria-hidden="true" preserveAspectRatio="xMidYMid slice"></svg>
+            </div>
+            <p class="hint">Pinch, Ctrl/⌘+scroll or double-click to zoom (Shift+double-click out); drag the picture
+              to pan; click a corner's name above to jump to it. Arrow keys nudge the selected corner
+              (Shift: 10× further).</p>
+            <p class="hint">Yellow = pitch outline used to work out the camera. If it's off, drag the corners:
+              <b>top two</b> on the far end (choose which below), <b>bottom two</b> on any line across the pitch
+              nearer the camera (the bowler's stump line, a crease, a mat seam), at the pitch edges.
+              PlayViz only starts tracking once you confirm them.</p>
+            <div class="row2">
+              <label>Top corners on<select id="pitch-top">
+                <option value="stumps">the batter's stump line</option>
+                <option value="popping_crease">the batter's popping crease</option>
+                <option value="pitch_end">the end of the pitch</option></select></label>
+              <label>Bottom corners on<select id="pitch-bottom">
+                <option value="line">another line across the pitch</option>
+                <option value="stumps">the bowler's stump line</option>
+                <option value="popping_crease">the bowler's popping crease</option></select></label>
+            </div>
+            <div class="row2">
+              <label id="pitch-behind-wrap" hidden>Pitch end behind stumps m<input id="pitch-behind" type="number" min="0" max="5" step="0.01" placeholder="measure it"></label>
+              <label id="pitch-length-wrap">Outline length m <small>(blank = estimate)</small><input id="pitch-length" type="number" min="2" max="25" step="0.01" placeholder="bottom to top edge"></label>
+              <label>Outline width m<input id="pitch-width" type="number" min="0.5" max="10" step="0.01" placeholder="3.05"></label>
+            </div>
+            <p class="hint">The stump line is the crease the stumps stand on; the popping crease is the long line
+              1.22 m in front of it, running past the pitch edges. With both edges on creases the length is known;
+              otherwise give the length (bottom edge to top edge) for exact speed and pitching spot -- the verdict
+              doesn't need it unless the top edge is the pitch's end.</p>
+            <div class="row2">
+              <button id="pitch-go" class="primary">Confirm corners &amp; track</button>
+              <button id="pitch-reset" title="Put the four corners back in a box in the middle of the frame">Reset corners</button>
+            </div>
+          </div>
+        </div>
+      </details>
+      <textarea id="pts" spellcheck="false" aria-label="Points"
+        placeholder="x, y, z  (one point per line)&#10;or a JSON array [[x,y,z], ...]"></textarea>
+      <div class="row">
+        <label>Speed mph<input id="speed" type="number" value="75" step="1" min="11" max="110"></label>
+        <label>x error m<input id="xerr" type="number" value="0.0025" step="0.001" min="0"></label>
+        <label>z error m<input id="zerr" type="number" value="0.005" step="0.001" min="0"></label>
+      </div>
+      <button id="analyze" class="primary">Analyze</button>
+      <div id="err" role="alert"></div>
+      <p id="hint">Metres. X: 0 = middle stump, + off, − leg. Y: 0 = bowler's stumps → 20.1168 = batter's. Z: up.
+        Include the bounce (z minimum) and end at the pad. Cmd/Ctrl+Enter analyses.</p>
+      <details id="track">
+        <summary>From a PlayViz video track</summary>
+        <div class="track-body">
+          <label>Camera 0 track <small>(&lt;name&gt;_sources.csv)</small><input type="file" id="trk0" accept=".csv,text/csv"></label>
+          <label>Camera 1 track <small>(optional: stereo)</small><input type="file" id="trk1" accept=".csv,text/csv"></label>
+          <label>Impacts <small>(&lt;name&gt;_impacts.json, optional)</small><input type="file" id="trk-imp" accept=".json,application/json"></label>
+          <label>Calibration <small>(optional: example rig if empty)</small><input type="file" id="trk-cal" accept=".json,application/json"></label>
+          <label>Video fps <small>(measures speed; else the mph above)</small><input id="trk-fps" type="number" min="1" max="2000" step="1" placeholder="e.g. 50"></label>
+          <button id="analyze-track" class="primary">Analyze track</button>
+          <p class="hint">Camera ids must match the calibration (cam0, cam1). The 3D points it reconstructs
+            fill the box above, so you can tweak and re-run them.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</aside>
+
+<div id="help" hidden role="dialog" aria-label="Keyboard shortcuts">
+  <div class="card">
+    <h2>Shortcuts</h2>
+    <dl>
+      <dt>Space</dt><dd>Play / pause</dd>
+      <dt>R</dt><dd>Replay from the start</dd>
+      <dt>← →</dt><dd>Step a frame</dd>
+      <dt>1–6</dt><dd>Side, end-on, stumps, top, ball, wide cameras</dd>
+      <dt>A</dt><dd>Auto camera cuts</dd>
+      <dt>G</dt><dd>Glow on/off</dd>
+      <dt>T</dt><dd>Test-points drawer</dd>
+      <dt>P</dt><dd>Presentation mode (Esc to leave)</dd>
+      <dt>V</dt><dd>Download a replay video</dd>
+      <dt>?</dt><dd>This help</dd>
+    </dl>
+    <button id="help-close">Close</button>
+  </div>
+</div>
+
+<div id="video" hidden role="dialog" aria-label="Download a replay video">
+  <div class="card">
+    <h2>Download replay video</h2>
+    <fieldset>
+      <legend>What to show</legend>
+      <label class="chk"><input type="radio" name="video-layout" value="hawkeye" checked> 3D replay only</label>
+      <label class="chk"><input type="radio" name="video-layout" value="side" id="video-side"> Side by side with the uploaded clip</label>
+    </fieldset>
+    <label>Camera<select id="video-camera">
+      <option value="broadcast">Broadcast cuts: side-on, end-on, stumps, wide</option>
+      <option value="clip">Same angle as the clip's camera</option>
+      <option value="current">The view on screen now</option></select></label>
+    <div class="row2">
+      <label>Speed<select id="video-rate">
+        <option value="1">1× real</option><option value="0.5">0.5×</option>
+        <option value="0.25">0.25×</option><option value="0.1">0.1×</option></select></label>
+      <label>Size<select id="video-height">
+        <option value="720">720p</option><option value="1080">1080p</option></select></label>
+    </div>
+    <p id="video-note" class="hint"></p>
+    <canvas id="video-preview" height="240" hidden aria-label="Preview of the video being made"></canvas>
+    <progress id="video-progress" max="1" value="0" hidden></progress>
+    <p id="video-status" class="hint" role="status"></p>
+    <div class="row2">
+      <button id="video-go" class="primary">Make video</button>
+      <button id="video-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="tracked" hidden role="dialog" aria-label="Tracked clip">
+  <div class="card">
+    <div class="tracked-head">
+      <h2 id="tracked-title">Tracked clip</h2>
+      <p class="hint">The ball as PlayViz tracked it in the video: vision only, no 3D. Trail colour changes after each
+        impact (×); boxes show how each frame's ball was found.</p>
+    </div>
+    <canvas id="tracked-canvas" width="16" height="9" aria-label="Clip frame with the tracked ball"></canvas>
+    <input type="range" id="tracked-scrub" min="1" max="1" value="1" aria-label="Frame">
+    <div class="tracked-bar">
+      <button id="tracked-play" class="primary" disabled>Play</button>
+      <button id="tracked-prev" aria-label="Previous frame" title="Previous frame (←)" disabled>◀</button>
+      <button id="tracked-next" aria-label="Next frame" title="Next frame (→)" disabled>▶</button>
+      <span id="tracked-frame" class="hint"></span>
+      <label>Speed<select id="tracked-rate">
+        <option value="1">1× (as filmed)</option><option value="0.5">0.5×</option>
+        <option value="0.25" selected>0.25×</option><option value="0.1">0.1×</option></select></label>
+      <span class="grow"></span>
+      <button id="tracked-download" title="Save it as an MP4 at the chosen speed" disabled>Download MP4</button>
+      <button id="tracked-close">Close</button>
+    </div>
+    <progress id="tracked-progress" max="1" value="0" hidden></progress>
+    <p id="tracked-status" class="hint" role="status"></p>
+  </div>
+</div>
+
+<div id="drop">Drop a DRS JSON file</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
