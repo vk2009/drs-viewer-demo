@@ -109,6 +109,21 @@ export function replayTimeline(timing, { rate, fps = 30, lead = 0.5, hold = 3 })
   return { frames, fps, lead, flightOut, pAt };
 }
 
+/** Seconds each closing shot of a broadcast-cuts video gets once the ball is at the stumps; the last runs to the end. */
+export const CLOSING_SHOTS = [['front', 2.5], ['stumps', 2], ['wide', 2]];
+export const CLOSING_S = CLOSING_SHOTS.reduce((sum, [, s]) => sum + s, 0);
+
+/**
+ * Camera for a broadcast-cuts video: side-on to the pad, end-on to the stumps, then the closing shots.
+ * `sinceEnd` = output seconds since the ball reached the stumps (negative before that).
+ */
+export function broadcastShot(p, sinceEnd, timing) {
+  if (sinceEnd < 0) return p < timing.padP ? 'side' : 'end';
+  let until = 0;
+  for (const [shot, s] of CLOSING_SHOTS) if (sinceEnd < (until += s)) return shot;
+  return CLOSING_SHOTS.at(-1)[0];
+}
+
 /**
  * Which clip frame (1-based, fractional) to show at output frame k, so the clip and the replay line up at release
  * (first tracked frame), the bounce and the pad. Before release and after the pad the clip runs at `rate` of real

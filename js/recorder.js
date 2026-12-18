@@ -2,13 +2,12 @@
 // computer) and encodes it to MP4 in the browser (WebCodecs + mp4-muxer). Optionally puts the uploaded clip
 // beside it, lined up with the replay at release, bounce and pad.
 import * as THREE from 'three';
-import { replayTimeline, clipFrameAt } from './logic.js';
+import { replayTimeline, clipFrameAt, broadcastShot, CLOSING_S } from './logic.js';
 import { verdictCss, verdictLabel, reviewTones, TONE } from './config.js';
 import { toV } from './coords.js';
 
 export const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs';
 const FPS = 30;
-const STUMPS_HOLD_S = 2;          // seconds on the stumps view once the ball gets there, before the wide shot
 const even = v => Math.max(2, Math.round(v / 2) * 2);
 
 export class RecordCancelled extends Error {}
@@ -149,7 +148,7 @@ export async function recordReplay(opts) {
   const W = clipW + heW;
   const check = () => { if (signal?.aborted) throw new RecordCancelled('cancelled'); };
 
-  const tl = replayTimeline(timing, { rate, fps: FPS, lead: sideBySide ? 1.5 : 0.5, hold: 4 });
+  const tl = replayTimeline(timing, { rate, fps: FPS, lead: sideBySide ? 1.5 : 0.5, hold: camera === 'broadcast' ? CLOSING_S : 4 });
 
   // ---- clip frames (fetched first, so encoding never waits on the network)
   let clipFrameOf = null, blobs = null, nearest = n => n;
@@ -180,7 +179,7 @@ export async function recordReplay(opts) {
   const maps = [document.getElementById('wicketview'), document.getElementById('pitchmap')];
 
   // ---- take over the 3D view
-  const cam3 = stage.camera, saved = { pos: cam3.position.clone(), target: stage.controls.target.clone(), up: cam3.up.clone() };
+  const cam3 = stage.camera, saved = { pos: cam3.position.clone(), target: stage.controls.target.clone(), up: cam3.up.clone(), zoom: cam3.zoom };
   const fixed = camera === 'clip' ? clipCamera(track.calibration, track.batter) : null;
   stage.beginCapture(heW, H, fixed?.fov);
   const wasCam = cams.active;
@@ -194,9 +193,9 @@ export async function recordReplay(opts) {
       const stageNo = flight.apply(p);
       graphics.update(stageNo);
       if (camera === 'broadcast') {
-        // the on-screen cuts, but the ending first holds on the stumps (where the verdict is decided), then goes wide
-        const sinceEnd = k / FPS - (tl.lead + tl.flightOut);
-        if (sinceEnd >= 0 && sinceEnd < STUMPS_HOLD_S) cams.go('stumps'); else cams.autoCut(p, timing);
+        const shot = broadcastShot(p, k / FPS - (tl.lead + tl.flightOut), timing);
+        // a hard cut to end-on (pad to stumps is too short to glide there), which then pushes in to the front-on shot
+        cams.go(shot, { snap: shot === 'end' && cams.active !== 'end' });
         cams.tick(1 / FPS);
         stage.controls.update();
       }
@@ -250,6 +249,7 @@ export async function recordReplay(opts) {
     return new Blob([muxer.target.buffer], { type: 'video/mp4' });
   } finally {
     if (encoder.state !== 'closed') encoder.close();
+    cam3.zoom = saved.zoom;                              // endCapture() applies it
     stage.endCapture();
     cam3.position.copy(saved.pos); cam3.up.copy(saved.up); stage.controls.target.copy(saved.target);
     if (wasCam) cams.go(wasCam, { snap: true }); else stage.controls.update();

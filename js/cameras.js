@@ -12,6 +12,9 @@ export function createCameras({ camera, controls, getBall }) {
   const defs = {
     side:   () => ({ pos: V(25, 3, 0), look: V(0, 0.8, 0) }),
     end:    () => ({ pos: V(0.3, 2.4, pitchLength() / 2 + 7), look: V(0, 0.6, -2) }),
+    // dead straight behind the bowler's stumps, lens zoomed in on the batter's (downloaded videos; it has no button).
+    // High enough that the bounce label sits below the stumps instead of over them.
+    front:  () => ({ pos: V(0, 3.4, pitchLength() / 2 + 7), look: V(0, 0.5, -pitchLength() / 2 + 1), zoom: 2.2 }),
     stumps: () => ({ pos: V(1.6, 0.7, -pitchLength() / 2 + 3.2), look: V(0, 0.45, -pitchLength() / 2) }),
     top:    () => ({ pos: V(0, 34, 0.6), look: V(0, 0, 0) }),
     wide:   () => ({ pos: V(14, 8, 15), look: V(0, 0.4, -1) }),
@@ -22,12 +25,18 @@ export function createCameras({ camera, controls, getBall }) {
     },
   };
 
+  function setZoom(z) {
+    if (camera.zoom === z) return;
+    camera.zoom = z;
+    camera.updateProjectionMatrix();
+  }
+
   function go(next, { snap = false } = {}) {
     if (!defs[next]) return;
     const changed = name !== next;
     name = next;
     goal = defs[next]();
-    if (snap) { camera.position.copy(goal.pos); controls.target.copy(goal.look); }
+    if (snap) { camera.position.copy(goal.pos); controls.target.copy(goal.look); setZoom(goal.zoom ?? 1); }
     if (changed || snap) listeners.forEach(fn => fn(name));
   }
 
@@ -44,6 +53,7 @@ export function createCameras({ camera, controls, getBall }) {
     const k = 1 - Math.exp(-dt * (goal.fast ? 9 : 4));
     camera.position.lerp(goal.pos, k);
     controls.target.lerp(goal.look, k);
+    setZoom(THREE.MathUtils.lerp(camera.zoom, goal.zoom ?? 1, k));
   }
 
   /** Broadcast-style cuts, mirroring blender_vis.py: side-on -> end-on reveal -> stumps -> wide verdict. */
